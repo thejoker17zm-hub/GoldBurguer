@@ -6,7 +6,7 @@ import { isWithinBadajozProvince } from '@/lib/geo'
 import { cleanWhitespace, normalizeText } from '@/lib/text'
 
 const updateRestaurantSchema = z.object({
-  pin: z.string().trim().min(1).max(100),
+  pin: z.string().trim().max(100).optional(),
   name: z
     .string()
     .transform(cleanWhitespace)
@@ -36,7 +36,7 @@ export async function PATCH(
 ) {
   try {
     const body = await req.json().catch(() => null)
-    const authError = verifyAdminRequest(req, body?.pin)
+    const authError = await verifyAdminRequest(req, body?.pin)
     if (authError) return authError
 
     const parsed = updateRestaurantSchema.safeParse(body)
@@ -99,11 +99,8 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
-    const headerPin = req.headers.get('x-admin-pin')
-    const body = headerPin
-      ? null
-      : ((await req.json().catch(() => null)) as { pin?: unknown } | null)
-    const authError = verifyAdminRequest(req, headerPin ?? body?.pin)
+    const body = (await req.json().catch(() => null)) as { pin?: unknown } | null
+    const authError = await verifyAdminRequest(req, body?.pin)
     if (authError) return authError
 
     const { id } = await params

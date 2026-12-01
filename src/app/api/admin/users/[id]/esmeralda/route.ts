@@ -4,7 +4,7 @@ import { verifyAdminRequest } from '@/lib/admin-auth'
 import { db } from '@/lib/db'
 
 const bodySchema = z.object({
-  pin: z.string().trim().min(1).max(100),
+  pin: z.string().trim().max(100).optional(),
   isEsmeralda: z.boolean(),
 })
 
@@ -15,7 +15,7 @@ export async function PATCH(
 ) {
   try {
     const body = await req.json().catch(() => null)
-    const authError = verifyAdminRequest(req, body?.pin)
+    const authError = await verifyAdminRequest(req, body?.pin)
     if (authError) return authError
 
     const parsed = bodySchema.safeParse(body)

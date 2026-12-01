@@ -17,6 +17,8 @@ model User {
   passwordHash String
   // Rango especial de prestigio asignable solo por el administrador (ADMIN_PIN)
   isEsmeralda  Boolean   @default(false)
+  // Permiso de administrador: recibe notificaciones de nuevos locales, modera reseñas y gestiona locales/usuarios
+  isAdmin      Boolean   @default(false)
   createdAt    DateTime  @default(now())
   reviews      Review[]
   sessions     Session[]
@@ -35,13 +37,19 @@ model Session {
 }
 
 model Restaurant {
-  id        String   @id @default(cuid())
-  name      String
-  address   String
-  lat       Float
-  lng       Float
-  createdAt DateTime @default(now())
-  reviews   Review[]
+  id              String   @id @default(cuid())
+  name            String
+  address         String
+  lat             Float
+  lng             Float
+  // Estado de moderación: APPROVED (visible en el mapa) | PENDING (esperando revisión de un administrador)
+  status          String   @default("APPROVED")
+  // Nombre visible de quien propuso el local (si había iniciado sesión)
+  submittedByName String?
+  createdAt       DateTime @default(now())
+  reviews         Review[]
+
+  @@index([status])
 }
 
 model Review {

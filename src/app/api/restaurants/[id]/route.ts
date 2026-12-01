@@ -32,7 +32,7 @@ export async function GET(
       },
     })
 
-    if (!restaurant) {
+    if (!restaurant || restaurant.status !== 'APPROVED') {
       return NextResponse.json(
         { error: 'Hamburguesería no encontrada' },
         { status: 404 },
@@ -41,6 +41,7 @@ export async function GET(
 
     // Consulta ligera (solo notas y fechas) para calcular condecoraciones anuales.
     const allForAwards = await db.restaurant.findMany({
+      where: { status: 'APPROVED' },
       select: {
         id: true,
         name: true,

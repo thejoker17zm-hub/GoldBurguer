@@ -69,10 +69,15 @@ export async function POST(req: NextRequest) {
       username: user.username,
       displayName: user.displayName,
       isEsmeralda: user.isEsmeralda,
+      isAdmin: user.isAdmin,
       reviewCount: user._count.reviews,
     }
 
-    return NextResponse.json({ user: profile })
+    const pendingRestaurantsCount = user.isAdmin
+      ? await db.restaurant.count({ where: { status: 'PENDING' } })
+      : 0
+
+    return NextResponse.json({ user: profile, pendingRestaurantsCount })
   } catch (error) {
     console.error('POST /api/auth/login error:', error)
     return NextResponse.json(

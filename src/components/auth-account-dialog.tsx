@@ -26,7 +26,7 @@ interface AuthAccountDialogProps {
   mode: 'login' | 'register'
   onModeChange: (mode: 'login' | 'register') => void
   user: UserProfile | null
-  onUserChange: (user: UserProfile | null) => void
+  onUserChange: (user: UserProfile | null, pendingCount?: number) => void
   onOpenAdmin: () => void
 }
 
@@ -68,12 +68,13 @@ export function AuthAccountDialog({
       })
       const data = (await res.json().catch(() => ({}))) as {
         user?: UserProfile
+        pendingRestaurantsCount?: number
         error?: string
       }
       if (!res.ok || !data.user) {
         throw new Error(data.error ?? 'No se pudo iniciar sesión')
       }
-      onUserChange(data.user)
+      onUserChange(data.user, data.pendingRestaurantsCount ?? 0)
       setUsername('')
       setPassword('')
       onOpenChange(false)
@@ -141,7 +142,7 @@ export function AuthAccountDialog({
     setSubmitting(true)
     try {
       await fetch('/api/auth/logout', { method: 'POST' })
-      onUserChange(null)
+      onUserChange(null, 0)
       onOpenChange(false)
       toast({ title: 'Sesión cerrada' })
     } finally {
@@ -170,7 +171,15 @@ export function AuthAccountDialog({
                   </AvatarFallback>
                 </Avatar>
                 <div className="min-w-0 text-left">
-                  <p className="truncate leading-tight">{user.displayName}</p>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <p className="truncate leading-tight">{user.displayName}</p>
+                    {user.isAdmin && (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/50 bg-emerald-400/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                        <Shield className="size-2.5" />
+                        Admin
+                      </span>
+                    )}
+                  </div>
                   <p className="text-xs font-normal text-muted-foreground">
                     @{user.username}
                   </p>
@@ -288,7 +297,7 @@ export function AuthAccountDialog({
                   className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
                 >
                   <Shield className="size-3.5 text-emerald-400" />
-                  Panel Admin (Locales y Esmeralda)
+                  Panel Admin (Solicitudes, Locales, Reseñas y Usuarios)
                 </button>
                 <Button
                   variant="outline"

@@ -30,10 +30,14 @@ const MapPicker = dynamic(() => import('@/components/map-picker'), {
 })
 
 interface AddRestaurantDialogProps {
+  isAdmin?: boolean
   onCreated: (created?: RestaurantWithReviews) => Promise<void>
 }
 
-export function AddRestaurantDialog({ onCreated }: AddRestaurantDialogProps) {
+export function AddRestaurantDialog({
+  isAdmin = false,
+  onCreated,
+}: AddRestaurantDialogProps) {
   const { toast } = useToast()
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
@@ -135,17 +139,26 @@ export function AddRestaurantDialog({ onCreated }: AddRestaurantDialogProps) {
         }),
       })
       const data = (await res.json().catch(() => ({}))) as Partial<RestaurantWithReviews> & {
+        pending?: boolean
         error?: string
       }
       if (!res.ok) {
-        throw new Error(data.error ?? 'No se pudo crear la hamburguesería')
+        throw new Error(data.error ?? 'No se pudo enviar la hamburguesería')
+      }
+
+      setOpen(false)
+      if (data.pending) {
+        toast({
+          title: '¡Propuesta enviada!',
+          description: `Hemos avisado a los administradores. En cuanto aprueben «${name.trim()}», aparecerá en el mapa.`,
+        })
+        return
       }
 
       toast({
         title: '¡Hamburguesería añadida!',
         description: `${name.trim()} ya está en el mapa`,
       })
-      setOpen(false)
       const created =
         typeof data.id === 'string' && typeof data.lat === 'number'
           ? (data as RestaurantWithReviews)
@@ -175,8 +188,9 @@ export function AddRestaurantDialog({ onCreated }: AddRestaurantDialogProps) {
         <DialogHeader className="pr-8">
           <DialogTitle>Añadir hamburguesería</DialogTitle>
           <DialogDescription>
-            Rellena los datos y marca su ubicación exacta en el mapa de Badajoz o
-            su provincia.
+            {isAdmin
+              ? 'Como administrador, el local se publicará directamente en el mapa de Badajoz o su provincia.'
+              : 'Cualquiera puede proponer un local de Badajoz o su provincia. Los administradores recibirán un aviso para revisarlo y publicarlo en el mapa.'}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -273,7 +287,11 @@ export function AddRestaurantDialog({ onCreated }: AddRestaurantDialogProps) {
             </Button>
             <Button type="submit" disabled={submitting || pickedOutsideProvince}>
               <Plus className="size-4" />
-              {submitting ? 'Guardando...' : 'Añadir al mapa'}
+              {submitting
+                ? 'Enviando...'
+                : isAdmin
+                  ? 'Añadir al mapa'
+                  : 'Enviar para aprobación'}
             </Button>
           </DialogFooter>
         </form>

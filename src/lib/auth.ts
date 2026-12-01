@@ -92,6 +92,7 @@ export async function getCurrentUser(): Promise<UserProfile | null> {
           username: true,
           displayName: true,
           isEsmeralda: true,
+          isAdmin: true,
           _count: { select: { reviews: true } },
         },
       },
@@ -109,6 +110,7 @@ export async function getCurrentUser(): Promise<UserProfile | null> {
     username: session.user.username,
     displayName: session.user.displayName,
     isEsmeralda: session.user.isEsmeralda,
+    isAdmin: session.user.isAdmin,
     reviewCount: session.user._count.reviews,
   }
 }

@@ -1,19 +1,26 @@
 import type { NextRequest } from 'next/server'
 import { NextResponse } from 'next/server'
 import { getAdminPin, verifyAdminPin } from '@/lib/admin'
+import { getCurrentUser } from '@/lib/auth'
 import { consumeRateLimit, getClientIp, peekRateLimit } from '@/lib/rate-limit'
 
 const MAX_FAILED_ATTEMPTS = 5
 const LOCKOUT_WINDOW_MS = 15 * 60 * 1000
 
 /**
- * Valida la clave de administrador (ADMIN_PIN) con bloqueo solo tras intentos
- * fallidos. Devuelve una NextResponse de error si no pasa, o null si es válida.
+ * Comprueba si la petición pertenece a un administrador autenticado (cuenta con
+ * `isAdmin = true`) o si aporta el código maestro `ADMIN_PIN` válido.
+ * Devuelve una NextResponse de error si no pasa, o null si está autorizada.
  */
-export function verifyAdminRequest(
+export async function verifyAdminRequest(
   req: NextRequest,
-  candidatePin: unknown,
-): NextResponse | null {
+  candidatePin?: unknown,
+): Promise<NextResponse | null> {
+  const currentUser = await getCurrentUser()
+  if (currentUser?.isAdmin) {
+    return null
+  }
+
   if (!getAdminPin()) {
     return NextResponse.json(
       {
@@ -37,11 +44,13 @@ export function verifyAdminRequest(
     )
   }
 
-  const pin = typeof candidatePin === 'string' ? candidatePin.trim() : ''
+  const headerPin = req.headers.get('x-admin-pin')
+  const rawPin = candidatePin ?? headerPin
+  const pin = typeof rawPin === 'string' ? rawPin.trim() : ''
   if (!pin || pin.length > 100) {
     return NextResponse.json(
-      { error: 'Introduce tu código de administrador' },
-      { status: 400 },
+      { error: 'Necesitas cuenta de administrador o introducir tu código maestro' },
+      { status: 401 },
     )
   }
 

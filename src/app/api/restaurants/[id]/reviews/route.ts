@@ -1,67 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { z } from 'zod'
 import { getCurrentUser } from '@/lib/auth'
 import { getMadridYear } from '@/lib/awards'
-import { CRITERIA, MAX_RATING, overallFromRatings } from '@/lib/criteria'
-import type { RatingsMap } from '@/lib/criteria'
+import { overallFromRatings } from '@/lib/criteria'
 import { db } from '@/lib/db'
 import { consumeRateLimit, getClientIp, peekRateLimit } from '@/lib/rate-limit'
+import { reviewPayloadSchema } from '@/lib/review-validation'
 import type { ReviewData } from '@/lib/types'
 
 const GLOBAL_REVIEW_LIMIT = 8
 const GLOBAL_REVIEW_WINDOW_MS = 10 * 60 * 1000
-
-const ratingsSchema = z
-  .record(z.string(), z.unknown())
-  .superRefine((raw, ctx) => {
-    for (const c of CRITERIA) {
-      const val = raw[c.id]
-      if (typeof val !== 'number' || !Number.isFinite(val)) {
-        ctx.addIssue({
-          code: 'custom',
-          message: `Falta puntuar: ${c.label}`,
-        })
-        return
-      }
-      if (!Number.isInteger(val)) {
-        ctx.addIssue({
-          code: 'custom',
-          message: 'Las estrellas deben ser un número entero',
-        })
-        return
-      }
-      if (val < 1) {
-        ctx.addIssue({
-          code: 'custom',
-          message: `La nota mínima en ${c.label} es 1 estrella`,
-        })
-        return
-      }
-      if (val > MAX_RATING) {
-        ctx.addIssue({
-          code: 'custom',
-          message: `La nota máxima en ${c.label} es ${MAX_RATING} estrellas`,
-        })
-        return
-      }
-    }
-  })
-  .transform((raw) => {
-    const clean: RatingsMap = {}
-    for (const c of CRITERIA) {
-      clean[c.id] = raw[c.id] as number
-    }
-    return clean
-  })
-
-const createReviewSchema = z.object({
-  ratings: ratingsSchema,
-  comment: z
-    .string()
-    .trim()
-    .min(3, 'Escribe una opinión un poco más detallada')
-    .max(600, 'Máximo 600 caracteres'),
-})
 
 export async function POST(
   req: NextRequest,
@@ -94,14 +41,14 @@ export async function POST(
 
     const { id } = await params
     const body = await req.json().catch(() => null)
-    const parsed = createReviewSchema.safeParse(body)
+    const parsed = reviewPayloadSchema.safeParse(body)
     if (!parsed.success) {
       const msg = parsed.error.issues[0]?.message ?? 'Datos inválidos'
       return NextResponse.json({ error: msg }, { status: 400 })
     }
 
     const restaurant = await db.restaurant.findUnique({ where: { id } })
-    if (!restaurant) {
+    if (!restaurant || restaurant.status !== 'APPROVED') {
       return NextResponse.json(
         { error: 'Hamburguesería no encontrada' },
         { status: 404 },
@@ -120,7 +67,7 @@ export async function POST(
     if (alreadyReviewedThisYear) {
       return NextResponse.json(
         {
-          error: `Ya has valorado esta hamburguesería en ${currentYear}. Podrás volver a valorarla el año que viene.`,
+          error: `Ya has valorado esta hamburguesería en ${currentYear}. Puedes editar tu reseña o volver a valorarla el año que viene.`,
         },
         { status: 409 },
       )
@@ -165,6 +112,7 @@ export async function POST(
 
     const mapped: ReviewData & { avgRating: number | null; reviewCount: number } = {
       id: review.id,
+      userId: currentUser.id,
       author: currentUser.displayName,
       authorReviewCount: currentUser.reviewCount + 1,
       authorIsEsmeralda: currentUser.isEsmeralda,

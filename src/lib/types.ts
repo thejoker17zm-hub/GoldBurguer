@@ -5,6 +5,7 @@ export interface UserProfile {
   username: string
   displayName: string
   isEsmeralda: boolean
+  isAdmin: boolean
   reviewCount: number
 }
 
@@ -14,12 +15,28 @@ export interface AdminUserItem extends UserProfile {
 
 export interface ReviewData {
   id: string
+  userId: string | null
   author: string
   authorReviewCount: number
   authorIsEsmeralda: boolean
   ratings: RatingsMap
   overall: number
   comment: string
+  createdAt: string
+}
+
+export interface AdminReviewItem extends ReviewData {
+  restaurantId: string
+  restaurantName: string
+}
+
+export interface PendingRestaurantItem {
+  id: string
+  name: string
+  address: string
+  lat: number
+  lng: number
+  submittedByName: string | null
   createdAt: string
 }
 

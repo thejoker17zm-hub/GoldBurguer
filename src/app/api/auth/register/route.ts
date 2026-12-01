@@ -95,10 +95,11 @@ export async function POST(req: NextRequest) {
       username: user.username,
       displayName: user.displayName,
       isEsmeralda: user.isEsmeralda,
+      isAdmin: user.isAdmin,
       reviewCount: 0,
     }
 
-    return NextResponse.json({ user: profile }, { status: 201 })
+    return NextResponse.json({ user: profile, pendingRestaurantsCount: 0 }, { status: 201 })
   } catch (error) {
     console.error('POST /api/auth/register error:', error)
     return NextResponse.json(

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
+import { getCurrentUser } from '@/lib/auth'
 import { computeAwardsByRestaurant } from '@/lib/awards'
 import { db } from '@/lib/db'
 import { ensureSeeded } from '@/lib/ensure-seeded'
@@ -41,6 +42,7 @@ export async function GET() {
   try {
     await ensureSeeded()
     const restaurants = await db.restaurant.findMany({
+      where: { status: 'APPROVED' },
       include: {
         reviews: {
           orderBy: { createdAt: 'desc' },
@@ -75,17 +77,25 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
+    const currentUser = await getCurrentUser()
+    const isAdminUser = Boolean(currentUser?.isAdmin)
+
     const ip = getClientIp(req)
     const rateKey = `create-restaurant:${ip}`
-    const preCheck = peekRateLimit(rateKey, CREATE_LIMIT)
-    if (!preCheck.allowed) {
-      return NextResponse.json(
-        { error: 'Has añadido varios locales seguidos. Espera un poco antes de añadir otro.' },
-        {
-          status: 429,
-          headers: { 'Retry-After': String(preCheck.retryAfterSeconds) },
-        },
-      )
+    if (!isAdminUser) {
+      const preCheck = peekRateLimit(rateKey, CREATE_LIMIT)
+      if (!preCheck.allowed) {
+        return NextResponse.json(
+          {
+            error:
+              'Has enviado varios locales seguidos. Espera un poco antes de proponer otro.',
+          },
+          {
+            status: 429,
+            headers: { 'Retry-After': String(preCheck.retryAfterSeconds) },
+          },
+        )
+      }
     }
 
     const body = await req.json().catch(() => null)
@@ -105,7 +115,7 @@ export async function POST(req: NextRequest) {
 
     await ensureSeeded()
     const existing = await db.restaurant.findMany({
-      select: { name: true, lat: true, lng: true },
+      select: { name: true, lat: true, lng: true, status: true },
     })
     const normalizedName = normalizeText(name)
     const duplicate = existing.find(
@@ -114,28 +124,54 @@ export async function POST(req: NextRequest) {
         haversineKm({ lat, lng }, item) < 0.03,
     )
     if (duplicate) {
-      return NextResponse.json(
-        { error: `Ya existe una hamburguesería parecida en el mapa («${duplicate.name}»)` },
-        { status: 409 },
-      )
+      const message =
+        duplicate.status === 'PENDING'
+          ? `Ya hay una solicitud pendiente de revisión para «${duplicate.name}»`
+          : `Ya existe una hamburguesería parecida en el mapa («${duplicate.name}»)`
+      return NextResponse.json({ error: message }, { status: 409 })
     }
 
-    const limit = consumeRateLimit(rateKey, CREATE_LIMIT, CREATE_WINDOW_MS)
-    if (!limit.allowed) {
-      return NextResponse.json(
-        { error: 'Has añadido varios locales seguidos. Espera un poco antes de añadir otro.' },
-        {
-          status: 429,
-          headers: { 'Retry-After': String(limit.retryAfterSeconds) },
-        },
-      )
+    if (!isAdminUser) {
+      const limit = consumeRateLimit(rateKey, CREATE_LIMIT, CREATE_WINDOW_MS)
+      if (!limit.allowed) {
+        return NextResponse.json(
+          {
+            error:
+              'Has enviado varios locales seguidos. Espera un poco antes de proponer otro.',
+          },
+          {
+            status: 429,
+            headers: { 'Retry-After': String(limit.retryAfterSeconds) },
+          },
+        )
+      }
     }
 
+    const status = isAdminUser ? 'APPROVED' : 'PENDING'
     const restaurant = await db.restaurant.create({
-      data: { name, address, lat, lng },
+      data: {
+        name,
+        address,
+        lat,
+        lng,
+        status,
+        submittedByName: currentUser?.displayName ?? null,
+      },
     })
 
-    const mapped: RestaurantWithReviews = {
+    if (status === 'PENDING') {
+      return NextResponse.json(
+        {
+          pending: true,
+          id: restaurant.id,
+          name: restaurant.name,
+          address: restaurant.address,
+        },
+        { status: 202 },
+      )
+    }
+
+    const mapped: RestaurantWithReviews & { pending: false } = {
       id: restaurant.id,
       name: restaurant.name,
       address: restaurant.address,
@@ -146,13 +182,14 @@ export async function POST(req: NextRequest) {
       reviewCount: 0,
       criteriaAverages: null,
       reviews: [],
+      pending: false,
     }
 
     return NextResponse.json(mapped, { status: 201 })
   } catch (error) {
     console.error('POST /api/restaurants error:', error)
     return NextResponse.json(
-      { error: 'No se pudo crear la hamburguesería' },
+      { error: 'No se pudo enviar la hamburguesería' },
       { status: 500 },
     )
   }

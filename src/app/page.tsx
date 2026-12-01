@@ -1,6 +1,7 @@
 'use client'
 
 import {
+  Bell,
   Gem,
   LocateFixed,
   Loader2,
@@ -18,6 +19,7 @@ import Image from 'next/image'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AddRestaurantDialog } from '@/components/add-restaurant-dialog'
 import { AdminEsmeraldaDialog } from '@/components/admin-esmeralda-dialog'
+import type { AdminTab } from '@/components/admin-esmeralda-dialog'
 import { AuthAccountDialog } from '@/components/auth-account-dialog'
 import type { FocusTarget } from '@/components/burger-map'
 import { BurgerOfTheYearDialog } from '@/components/burger-of-the-year-dialog'
@@ -81,27 +83,59 @@ export default function Home() {
   const [view, setView] = useState<MapView>('capital')
 
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null)
+  const [pendingCount, setPendingCount] = useState(0)
   const [authDialogOpen, setAuthDialogOpen] = useState(false)
   const [authInitialMode, setAuthInitialMode] = useState<'login' | 'register'>('register')
   const [adminDialogOpen, setAdminDialogOpen] = useState(false)
-  const [adminInitialTab, setAdminInitialTab] = useState<'users' | 'restaurants'>('restaurants')
+  const [adminTab, setAdminTab] = useState<AdminTab>('pending')
   const [adminRestaurantId, setAdminRestaurantId] = useState<string | null>(null)
 
   const restaurantsRef = useRef<RestaurantWithReviews[]>([])
+  const lastNotifiedPendingRef = useRef(0)
+
   useEffect(() => {
     restaurantsRef.current = restaurants
   }, [restaurants])
+
+  const notifyIfNewPending = useCallback(
+    (nextCount: number, isAdmin: boolean) => {
+      if (!isAdmin) {
+        lastNotifiedPendingRef.current = 0
+        return
+      }
+      if (nextCount > lastNotifiedPendingRef.current) {
+        toast({
+          title:
+            nextCount === 1
+              ? '1 local nuevo pendiente de aprobar'
+              : `${nextCount} locales pendientes de aprobar`,
+          description:
+            'Pulsa la campana de avisos arriba para revisarlo, aceptarlo o rechazarlo.',
+        })
+      }
+      lastNotifiedPendingRef.current = nextCount
+    },
+    [toast],
+  )
 
   const loadCurrentUser = useCallback(async () => {
     try {
       const res = await fetch('/api/auth/me')
       if (!res.ok) return
-      const data = (await res.json()) as { user: UserProfile | null }
+      const data = (await res.json()) as {
+        user: UserProfile | null
+        pendingRestaurantsCount?: number
+      }
+      const nextPending = data.user?.isAdmin
+        ? (data.pendingRestaurantsCount ?? 0)
+        : 0
       setCurrentUser(data.user)
+      setPendingCount(nextPending)
+      notifyIfNewPending(nextPending, Boolean(data.user?.isAdmin))
     } catch {
       // Mantiene el estado actual si falla momentáneamente la red.
     }
-  }, [])
+  }, [notifyIfNewPending])
 
   const loadRestaurants = useCallback(
     async (options?: { silent?: boolean }) => {
@@ -159,16 +193,45 @@ export default function Home() {
       })
 
     fetch('/api/auth/me')
-      .then((res) => (res.ok ? (res.json() as Promise<{ user: UserProfile | null }>) : null))
+      .then((res) =>
+        res.ok
+          ? (res.json() as Promise<{
+              user: UserProfile | null
+              pendingRestaurantsCount?: number
+            }>)
+          : null,
+      )
       .then((data) => {
-        if (active && data) setCurrentUser(data.user)
+        if (!active || !data) return
+        const nextPending = data.user?.isAdmin
+          ? (data.pendingRestaurantsCount ?? 0)
+          : 0
+        setCurrentUser(data.user)
+        setPendingCount(nextPending)
+        notifyIfNewPending(nextPending, Boolean(data.user?.isAdmin))
       })
       .catch(() => {})
 
     return () => {
       active = false
     }
-  }, [toast])
+  }, [toast, notifyIfNewPending])
+
+  // Si eres administrador, comprueba nuevas solicitudes al volver a la pestaña y cada 45 s.
+  useEffect(() => {
+    if (!currentUser?.isAdmin) return
+    const check = () => {
+      if (document.visibilityState === 'visible') {
+        void loadCurrentUser()
+      }
+    }
+    const interval = setInterval(check, 45000)
+    document.addEventListener('visibilitychange', check)
+    return () => {
+      clearInterval(interval)
+      document.removeEventListener('visibilitychange', check)
+    }
+  }, [currentUser?.isAdmin, loadCurrentUser])
 
   const filtered = useMemo(() => {
     const q = normalizeText(query)
@@ -262,13 +325,23 @@ export default function Home() {
     setAuthDialogOpen(true)
   }, [])
 
+  const handleUserChange = useCallback(
+    (user: UserProfile | null, nextPending = 0) => {
+      setCurrentUser(user)
+      const count = user?.isAdmin ? nextPending : 0
+      setPendingCount(count)
+      notifyIfNewPending(count, Boolean(user?.isAdmin))
+    },
+    [notifyIfNewPending],
+  )
+
   const handleOpenAdmin = useCallback(
-    (options?: { tab?: 'users' | 'restaurants'; restaurantId?: string | null }) => {
-      setAdminInitialTab(options?.tab ?? 'restaurants')
+    (options?: { tab?: AdminTab; restaurantId?: string | null }) => {
+      setAdminTab(options?.tab ?? (pendingCount > 0 ? 'pending' : 'restaurants'))
       setAdminRestaurantId(options?.restaurantId ?? null)
       setAdminDialogOpen(true)
     },
-    [],
+    [pendingCount],
   )
 
   const handleAdminUpdated = useCallback(
@@ -341,7 +414,46 @@ export default function Home() {
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 ml-auto sm:ml-0 sm:order-3">
             <BurgerOfTheYearDialog onOpenRestaurant={handleOpenFromAnnual} />
-            <AddRestaurantDialog onCreated={handleRestaurantCreated} />
+            <AddRestaurantDialog
+              isAdmin={Boolean(currentUser?.isAdmin)}
+              onCreated={handleRestaurantCreated}
+            />
+            {currentUser?.isAdmin && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  handleOpenAdmin({
+                    tab: pendingCount > 0 ? 'pending' : 'restaurants',
+                  })
+                }
+                className={cn(
+                  'relative h-9 px-2.5 gap-1.5',
+                  pendingCount > 0
+                    ? 'border-amber-400/70 text-amber-300 hover:border-amber-400 hover:bg-amber-400/10'
+                    : 'border-emerald-400/50 text-emerald-300 hover:border-emerald-400',
+                )}
+                aria-label={
+                  pendingCount > 0
+                    ? `Avisos de administrador: ${pendingCount} locales pendientes`
+                    : 'Abrir panel de administrador'
+                }
+              >
+                {pendingCount > 0 ? (
+                  <Bell className="size-4 shrink-0" />
+                ) : (
+                  <Shield className="size-4 shrink-0" />
+                )}
+                <span className="hidden md:inline text-xs font-semibold">
+                  Admin
+                </span>
+                {pendingCount > 0 && (
+                  <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] rounded-full bg-amber-500 text-black text-[10px] font-bold px-1 tabular-nums">
+                    {pendingCount}
+                  </span>
+                )}
+              </Button>
+            )}
             {currentUser ? (
               <Button
                 variant="outline"
@@ -593,11 +705,20 @@ export default function Home() {
         </span>
         <button
           type="button"
-          onClick={() => handleOpenAdmin({ tab: 'restaurants' })}
+          onClick={() =>
+            handleOpenAdmin({
+              tab: pendingCount > 0 ? 'pending' : 'restaurants',
+            })
+          }
           className="inline-flex items-center gap-1 text-[11px] text-muted-foreground/80 hover:text-emerald-400 transition-colors"
         >
           <Shield className="size-3" />
           Panel Admin
+          {pendingCount > 0 && (
+            <span className="rounded-full bg-amber-500 text-black font-bold px-1.5 text-[10px] leading-4 tabular-nums">
+              {pendingCount}
+            </span>
+          )}
         </button>
       </footer>
 
@@ -621,15 +742,19 @@ export default function Home() {
         mode={authInitialMode}
         onModeChange={setAuthInitialMode}
         user={currentUser}
-        onUserChange={setCurrentUser}
-        onOpenAdmin={() => handleOpenAdmin({ tab: 'users' })}
+        onUserChange={handleUserChange}
+        onOpenAdmin={() =>
+          handleOpenAdmin({ tab: pendingCount > 0 ? 'pending' : 'users' })
+        }
       />
 
       <AdminEsmeraldaDialog
         open={adminDialogOpen}
         onOpenChange={setAdminDialogOpen}
+        currentUser={currentUser}
         restaurants={restaurants}
-        initialTab={adminInitialTab}
+        activeTab={adminTab}
+        onActiveTabChange={setAdminTab}
         initialRestaurantId={adminRestaurantId}
         onUpdated={handleAdminUpdated}
       />

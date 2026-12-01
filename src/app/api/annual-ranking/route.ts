@@ -9,6 +9,7 @@ export async function GET() {
   try {
     await ensureSeeded()
     const restaurants = await db.restaurant.findMany({
+      where: { status: 'APPROVED' },
       select: {
         id: true,
         name: true,

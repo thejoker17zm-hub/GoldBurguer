@@ -4,11 +4,15 @@ import { format } from 'date-fns'
 import { es } from 'date-fns/locale'
 import {
   ExternalLink,
+  Loader2,
   LogIn,
   MapPin,
   MessageSquarePlus,
+  Pencil,
+  Save,
   Send,
   Shield,
+  Trash2,
   UserPlus,
 } from 'lucide-react'
 import { useState } from 'react'
@@ -30,7 +34,7 @@ import { UserBadges } from '@/components/user-badges'
 import { useToast } from '@/hooks/use-toast'
 import { CRITERIA, overallFromRatings } from '@/lib/criteria'
 import type { RatingsMap } from '@/lib/criteria'
-import type { RestaurantWithReviews, UserProfile } from '@/lib/types'
+import type { RestaurantWithReviews, ReviewData, UserProfile } from '@/lib/types'
 
 interface RestaurantDetailSheetProps {
   restaurant: RestaurantWithReviews | null
@@ -58,10 +62,24 @@ export function RestaurantDetailSheet({
   const [submitting, setSubmitting] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
 
+  // Edición y borrado de reseñas (autor o administrador)
+  const [editingReviewId, setEditingReviewId] = useState<string | null>(null)
+  const [editRatings, setEditRatings] = useState<RatingsMap>({})
+  const [editComment, setEditComment] = useState('')
+  const [editError, setEditError] = useState<string | null>(null)
+  const [savingEdit, setSavingEdit] = useState(false)
+  const [confirmDeleteReviewId, setConfirmDeleteReviewId] = useState<string | null>(
+    null,
+  )
+  const [deletingReviewId, setDeletingReviewId] = useState<string | null>(null)
+
   const handleOpenChange = (nextOpen: boolean) => {
     if (!nextOpen) {
       setActiveTab('reviews')
       setFormError(null)
+      setEditingReviewId(null)
+      setEditError(null)
+      setConfirmDeleteReviewId(null)
     }
     onOpenChange(nextOpen)
   }
@@ -70,7 +88,92 @@ export function RestaurantDetailSheet({
 
   const allRated = CRITERIA.every((c) => (ratings[c.id] ?? 0) >= 1)
   const previewOverall = overallFromRatings(ratings)
+  const editAllRated = CRITERIA.every((c) => (editRatings[c.id] ?? 0) >= 1)
+  const editPreviewOverall = overallFromRatings(editRatings)
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${restaurant.lat},${restaurant.lng}`)}`
+
+  const startEditReview = (rev: ReviewData) => {
+    setEditingReviewId(rev.id)
+    setEditRatings({ ...rev.ratings })
+    setEditComment(rev.comment)
+    setEditError(null)
+    setConfirmDeleteReviewId(null)
+  }
+
+  const cancelEditReview = () => {
+    setEditingReviewId(null)
+    setEditRatings({})
+    setEditComment('')
+    setEditError(null)
+  }
+
+  const handleSaveReviewEdit = async (e: React.FormEvent, reviewId: string) => {
+    e.preventDefault()
+    if (!editAllRated) {
+      setEditError('Puntúa todos los ámbitos con estrellas')
+      return
+    }
+    if (editComment.trim().length < 3) {
+      setEditError('Escribe una opinión un poco más detallada')
+      return
+    }
+    setEditError(null)
+    setSavingEdit(true)
+    try {
+      const res = await fetch(`/api/reviews/${reviewId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ratings: editRatings,
+          comment: editComment.trim(),
+        }),
+      })
+      const data = (await res.json().catch(() => ({}))) as { error?: string }
+      if (!res.ok) throw new Error(data.error ?? 'No se pudo actualizar la reseña')
+
+      toast({
+        title: 'Reseña actualizada',
+        description: 'La media de la hamburguesería se ha recalculado',
+      })
+      cancelEditReview()
+      await onReviewAdded()
+    } catch (error) {
+      toast({
+        title: 'No se pudo guardar',
+        description: error instanceof Error ? error.message : 'Inténtalo de nuevo',
+        variant: 'destructive',
+      })
+    } finally {
+      setSavingEdit(false)
+    }
+  }
+
+  const handleDeleteReview = async (reviewId: string) => {
+    setDeletingReviewId(reviewId)
+    try {
+      const res = await fetch(`/api/reviews/${reviewId}`, {
+        method: 'DELETE',
+      })
+      const data = (await res.json().catch(() => ({}))) as { error?: string }
+      if (!res.ok) throw new Error(data.error ?? 'No se pudo borrar la reseña')
+
+      toast({
+        title: 'Reseña eliminada',
+        description: 'La valoración y los rangos se han actualizado',
+      })
+      setConfirmDeleteReviewId(null)
+      if (editingReviewId === reviewId) cancelEditReview()
+      await onReviewAdded()
+    } catch (error) {
+      toast({
+        title: 'No se pudo borrar',
+        description: error instanceof Error ? error.message : 'Inténtalo de nuevo',
+        variant: 'destructive',
+      })
+    } finally {
+      setDeletingReviewId(null)
+    }
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -259,6 +362,16 @@ export function RestaurantDetailSheet({
                       const dateLabel = Number.isNaN(createdDate.getTime())
                         ? ''
                         : format(createdDate, 'd MMM yyyy', { locale: es })
+                      const isOwn = Boolean(
+                        currentUser && rev.userId === currentUser.id,
+                      )
+                      const canManage = Boolean(
+                        currentUser && (currentUser.isAdmin || isOwn),
+                      )
+                      const isEditing = editingReviewId === rev.id
+                      const confirmingDelete = confirmDeleteReviewId === rev.id
+                      const isDeleting = deletingReviewId === rev.id
+
                       return (
                         <li key={rev.id} className="flex gap-3">
                           <Avatar className="size-9 shrink-0">
@@ -283,33 +396,170 @@ export function RestaurantDetailSheet({
                                 {dateLabel ? ` · ${dateLabel}` : ''}
                               </p>
                             </div>
-                            <StarDisplay
-                              rating={rev.overall}
-                              size={12}
-                              className="my-1"
-                            />
-                            {Object.keys(rev.ratings).length > 0 && (
-                              <div className="flex flex-wrap gap-x-3 gap-y-0.5 mb-1">
-                                {CRITERIA.map((c) => {
-                                  const v = rev.ratings[c.id]
-                                  if (v === undefined) return null
-                                  return (
-                                    <span
+
+                            {isEditing ? (
+                              <form
+                                onSubmit={(e) => void handleSaveReviewEdit(e, rev.id)}
+                                className="mt-2 rounded-lg border border-primary/40 bg-secondary/40 p-3 space-y-2.5"
+                              >
+                                <div className="space-y-1.5">
+                                  {CRITERIA.map((c) => (
+                                    <div
                                       key={c.id}
-                                      className="inline-flex items-center gap-1 text-[10px] text-muted-foreground"
+                                      className="rounded border px-2 py-1 bg-background/50 space-y-1"
                                     >
-                                      {c.label}:{' '}
-                                      <strong className="text-foreground tabular-nums">
-                                        {v}
-                                      </strong>
+                                      <div className="flex items-center justify-between text-[11px]">
+                                        <span className="font-medium">
+                                          {c.label}
+                                          {c.weight > 1 ? ` (×${c.weight})` : ''}
+                                        </span>
+                                      </div>
+                                      <RatingInput
+                                        label={c.label}
+                                        value={editRatings[c.id] ?? 0}
+                                        onChange={(v) => {
+                                          setEditError(null)
+                                          setEditRatings((prev) => ({
+                                            ...prev,
+                                            [c.id]: v,
+                                          }))
+                                        }}
+                                        size={16}
+                                      />
+                                    </div>
+                                  ))}
+                                </div>
+                                {editPreviewOverall !== null && editAllRated && (
+                                  <p className="text-[11px] text-muted-foreground text-center tabular-nums">
+                                    Nueva media:{' '}
+                                    <strong className="text-foreground">
+                                      {editPreviewOverall.toFixed(1)}
+                                    </strong>
+                                  </p>
+                                )}
+                                <Textarea
+                                  value={editComment}
+                                  onChange={(e) => {
+                                    setEditError(null)
+                                    setEditComment(e.target.value)
+                                  }}
+                                  rows={3}
+                                  maxLength={600}
+                                  aria-label="Editar texto de la reseña"
+                                />
+                                {editError && (
+                                  <p className="text-xs text-destructive" role="alert">
+                                    {editError}
+                                  </p>
+                                )}
+                                <div className="flex justify-end gap-1.5">
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-7 text-xs"
+                                    onClick={cancelEditReview}
+                                    disabled={savingEdit}
+                                  >
+                                    Cancelar
+                                  </Button>
+                                  <Button
+                                    type="submit"
+                                    size="sm"
+                                    className="h-7 text-xs"
+                                    disabled={savingEdit}
+                                  >
+                                    {savingEdit ? (
+                                      <Loader2 className="size-3 animate-spin" />
+                                    ) : (
+                                      <Save className="size-3" />
+                                    )}
+                                    Guardar
+                                  </Button>
+                                </div>
+                              </form>
+                            ) : (
+                              <>
+                                <StarDisplay
+                                  rating={rev.overall}
+                                  size={12}
+                                  className="my-1"
+                                />
+                                {Object.keys(rev.ratings).length > 0 && (
+                                  <div className="flex flex-wrap gap-x-3 gap-y-0.5 mb-1">
+                                    {CRITERIA.map((c) => {
+                                      const v = rev.ratings[c.id]
+                                      if (v === undefined) return null
+                                      return (
+                                        <span
+                                          key={c.id}
+                                          className="inline-flex items-center gap-1 text-[10px] text-muted-foreground"
+                                        >
+                                          {c.label}:{' '}
+                                          <strong className="text-foreground tabular-nums">
+                                            {v}
+                                          </strong>
+                                        </span>
+                                      )
+                                    })}
+                                  </div>
+                                )}
+                                <p className="text-sm text-muted-foreground leading-relaxed break-words">
+                                  {rev.comment}
+                                </p>
+
+                                {canManage && !confirmingDelete && (
+                                  <div className="mt-1.5 flex items-center gap-3">
+                                    <button
+                                      type="button"
+                                      onClick={() => startEditReview(rev)}
+                                      className="inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-primary transition-colors"
+                                    >
+                                      <Pencil className="size-3" />
+                                      Editar
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteReviewId(rev.id)}
+                                      className="inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-destructive transition-colors"
+                                    >
+                                      <Trash2 className="size-3" />
+                                      Borrar
+                                    </button>
+                                  </div>
+                                )}
+
+                                {confirmingDelete && (
+                                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/50 bg-destructive/10 px-2.5 py-2">
+                                    <span className="text-[11px] text-destructive">
+                                      ¿Borrar esta reseña definitivamente?
                                     </span>
-                                  )
-                                })}
-                              </div>
+                                    <div className="flex gap-1.5">
+                                      <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        className="h-6 text-[11px] px-2"
+                                        onClick={() => setConfirmDeleteReviewId(null)}
+                                        disabled={isDeleting}
+                                      >
+                                        Cancelar
+                                      </Button>
+                                      <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="destructive"
+                                        className="h-6 text-[11px] px-2"
+                                        onClick={() => void handleDeleteReview(rev.id)}
+                                        disabled={isDeleting}
+                                      >
+                                        {isDeleting ? 'Borrando...' : 'Sí, borrar'}
+                                      </Button>
+                                    </div>
+                                  </div>
+                                )}
+                              </>
                             )}
-                            <p className="text-sm text-muted-foreground leading-relaxed break-words">
-                              {rev.comment}
-                            </p>
                           </div>
                         </li>
                       )
