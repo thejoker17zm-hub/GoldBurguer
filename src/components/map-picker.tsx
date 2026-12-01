@@ -37,7 +37,16 @@ function MapPickerInner({ value, onChange, focus }: MapPickerInnerProps) {
 
   useEffect(() => {
     const t = setTimeout(() => map.invalidateSize(), 120)
-    return () => clearTimeout(t)
+    const container = map.getContainer()
+    let observer: ResizeObserver | null = null
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(() => map.invalidateSize())
+      observer.observe(container)
+    }
+    return () => {
+      clearTimeout(t)
+      observer?.disconnect()
+    }
   }, [map])
 
   useEffect(() => {
@@ -68,18 +77,28 @@ interface MapPickerProps {
   value: { lat: number; lng: number } | null
   onChange: (value: { lat: number; lng: number }) => void
   focus: PickerFocus | null
+  initialCenter?: { lat: number; lng: number }
+  initialZoom?: number
 }
 
-/** Mini-mapa completo para marcar la ubicación de un nuevo local. */
-export default function MapPicker({ value, onChange, focus }: MapPickerProps) {
+/** Mini-mapa completo para marcar o corregir la ubicación de un local. */
+export default function MapPicker({
+  value,
+  onChange,
+  focus,
+  initialCenter = BADAJOZ_CENTER,
+  initialZoom = 14,
+}: MapPickerProps) {
   return (
-    <MapContainer
-      center={[BADAJOZ_CENTER.lat, BADAJOZ_CENTER.lng]}
-      zoom={14}
-      scrollWheelZoom
-      className="h-full w-full cursor-crosshair z-0"
-    >
-      <MapPickerInner value={value} onChange={onChange} focus={focus} />
-    </MapContainer>
+    <div className="h-full w-full">
+      <MapContainer
+        center={[initialCenter.lat, initialCenter.lng]}
+        zoom={initialZoom}
+        scrollWheelZoom
+        className="h-full w-full cursor-crosshair z-0"
+      >
+        <MapPickerInner value={value} onChange={onChange} focus={focus} />
+      </MapContainer>
+    </div>
   )
 }

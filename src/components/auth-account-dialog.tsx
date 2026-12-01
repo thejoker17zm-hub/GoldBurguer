@@ -288,7 +288,7 @@ export function AuthAccountDialog({
                   className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
                 >
                   <Shield className="size-3.5 text-emerald-400" />
-                  Panel Esmeralda (Admin)
+                  Panel Admin (Locales y Esmeralda)
                 </button>
                 <Button
                   variant="outline"

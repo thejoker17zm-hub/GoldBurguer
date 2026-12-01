@@ -1,14 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
-import { getAdminPin, verifyAdminPin } from '@/lib/admin'
+import { verifyAdminRequest } from '@/lib/admin-auth'
 import { db } from '@/lib/db'
-import { consumeRateLimit, getClientIp, peekRateLimit } from '@/lib/rate-limit'
-
-const MAX_FAILED_ATTEMPTS = 5
-const LOCKOUT_WINDOW_MS = 15 * 60 * 1000
 
 const bodySchema = z.object({
-  pin: z.string().trim().min(1, 'Introduce tu código de administrador').max(100),
+  pin: z.string().trim().min(1).max(100),
   isEsmeralda: z.boolean(),
 })
 
@@ -18,51 +14,16 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
-    if (!getAdminPin()) {
-      return NextResponse.json(
-        {
-          error:
-            'El código de administrador no está configurado en el servidor (ADMIN_PIN)',
-        },
-        { status: 503 },
-      )
-    }
+    const body = await req.json().catch(() => null)
+    const authError = verifyAdminRequest(req, body?.pin)
+    if (authError) return authError
 
-    const ip = getClientIp(req)
-    const rateKey = `admin-pin-fail:${ip}`
-    const preCheck = peekRateLimit(rateKey, MAX_FAILED_ATTEMPTS)
-    if (!preCheck.allowed) {
-      return NextResponse.json(
-        { error: 'Demasiados intentos fallidos. Espera unos minutos.' },
-        {
-          status: 429,
-          headers: { 'Retry-After': String(preCheck.retryAfterSeconds) },
-        },
-      )
+    const parsed = bodySchema.safeParse(body)
+    if (!parsed.success) {
+      return NextResponse.json({ error: 'Datos inválidos' }, { status: 400 })
     }
 
     const { id } = await params
-    const body = await req.json().catch(() => null)
-    const parsed = bodySchema.safeParse(body)
-    if (!parsed.success) {
-      const msg = parsed.error.issues[0]?.message ?? 'Datos inválidos'
-      return NextResponse.json({ error: msg }, { status: 400 })
-    }
-
-    if (!verifyAdminPin(parsed.data.pin)) {
-      const fail = consumeRateLimit(rateKey, MAX_FAILED_ATTEMPTS, LOCKOUT_WINDOW_MS)
-      if (!fail.allowed) {
-        return NextResponse.json(
-          { error: 'Demasiados intentos fallidos. Espera unos minutos.' },
-          {
-            status: 429,
-            headers: { 'Retry-After': String(fail.retryAfterSeconds) },
-          },
-        )
-      }
-      return NextResponse.json({ error: 'Código incorrecto' }, { status: 403 })
-    }
-
     const existing = await db.user.findUnique({ where: { id } })
     if (!existing) {
       return NextResponse.json(

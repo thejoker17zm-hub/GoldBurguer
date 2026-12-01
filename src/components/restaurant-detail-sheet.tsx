@@ -8,6 +8,7 @@ import {
   MapPin,
   MessageSquarePlus,
   Send,
+  Shield,
   UserPlus,
 } from 'lucide-react'
 import { useState } from 'react'
@@ -37,6 +38,7 @@ interface RestaurantDetailSheetProps {
   onOpenChange: (open: boolean) => void
   currentUser: UserProfile | null
   onRequestAuth: (mode: 'login' | 'register') => void
+  onOpenAdminForRestaurant: (restaurantId: string) => void
   onReviewAdded: () => Promise<void>
 }
 
@@ -46,6 +48,7 @@ export function RestaurantDetailSheet({
   onOpenChange,
   currentUser,
   onRequestAuth,
+  onOpenAdminForRestaurant,
   onReviewAdded,
 }: RestaurantDetailSheetProps) {
   const { toast } = useToast()
@@ -458,6 +461,17 @@ export function RestaurantDetailSheet({
               )}
             </TabsContent>
           </Tabs>
+        </div>
+
+        <div className="shrink-0 px-5 py-2.5 border-t bg-card">
+          <button
+            type="button"
+            onClick={() => onOpenAdminForRestaurant(restaurant.id)}
+            className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground hover:text-emerald-400 transition-colors"
+          >
+            <Shield className="size-3" />
+            Editar ubicación o borrar local (Admin)
+          </button>
         </div>
       </SheetContent>
     </Sheet>

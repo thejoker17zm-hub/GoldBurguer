@@ -84,6 +84,8 @@ export default function Home() {
   const [authDialogOpen, setAuthDialogOpen] = useState(false)
   const [authInitialMode, setAuthInitialMode] = useState<'login' | 'register'>('register')
   const [adminDialogOpen, setAdminDialogOpen] = useState(false)
+  const [adminInitialTab, setAdminInitialTab] = useState<'users' | 'restaurants'>('restaurants')
+  const [adminRestaurantId, setAdminRestaurantId] = useState<string | null>(null)
 
   const restaurantsRef = useRef<RestaurantWithReviews[]>([])
   useEffect(() => {
@@ -259,6 +261,26 @@ export default function Home() {
     setAuthInitialMode(mode)
     setAuthDialogOpen(true)
   }, [])
+
+  const handleOpenAdmin = useCallback(
+    (options?: { tab?: 'users' | 'restaurants'; restaurantId?: string | null }) => {
+      setAdminInitialTab(options?.tab ?? 'restaurants')
+      setAdminRestaurantId(options?.restaurantId ?? null)
+      setAdminDialogOpen(true)
+    },
+    [],
+  )
+
+  const handleAdminUpdated = useCallback(
+    async (deletedRestaurantId?: string) => {
+      if (deletedRestaurantId && deletedRestaurantId === selectedId) {
+        setSheetOpen(false)
+        setSelectedId(null)
+      }
+      await handleRefreshAllSilent()
+    },
+    [selectedId, handleRefreshAllSilent],
+  )
 
   const handleLocate = () => {
     if (!('geolocation' in navigator)) {
@@ -571,11 +593,11 @@ export default function Home() {
         </span>
         <button
           type="button"
-          onClick={() => setAdminDialogOpen(true)}
+          onClick={() => handleOpenAdmin({ tab: 'restaurants' })}
           className="inline-flex items-center gap-1 text-[11px] text-muted-foreground/80 hover:text-emerald-400 transition-colors"
         >
           <Shield className="size-3" />
-          Panel Esmeralda (Admin)
+          Panel Admin
         </button>
       </footer>
 
@@ -586,6 +608,10 @@ export default function Home() {
         onOpenChange={setSheetOpen}
         currentUser={currentUser}
         onRequestAuth={handleRequestAuth}
+        onOpenAdminForRestaurant={(restaurantId) => {
+          setSheetOpen(false)
+          handleOpenAdmin({ tab: 'restaurants', restaurantId })
+        }}
         onReviewAdded={handleRefreshAllSilent}
       />
 
@@ -596,13 +622,16 @@ export default function Home() {
         onModeChange={setAuthInitialMode}
         user={currentUser}
         onUserChange={setCurrentUser}
-        onOpenAdmin={() => setAdminDialogOpen(true)}
+        onOpenAdmin={() => handleOpenAdmin({ tab: 'users' })}
       />
 
       <AdminEsmeraldaDialog
         open={adminDialogOpen}
         onOpenChange={setAdminDialogOpen}
-        onUpdated={handleRefreshAllSilent}
+        restaurants={restaurants}
+        initialTab={adminInitialTab}
+        initialRestaurantId={adminRestaurantId}
+        onUpdated={handleAdminUpdated}
       />
     </div>
   )
