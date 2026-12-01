@@ -1,0 +1,65 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String    @id @default(cuid())
+  // Nombre de usuario normalizado en minúsculas para iniciar sesión sin duplicados
+  username     String    @unique
+  // Nombre visible en las reseñas y el perfil
+  displayName  String
+  // Hash seguro (scrypt con salt aleatorio)
+  passwordHash String
+  // Rango especial de prestigio asignable solo por el administrador (ADMIN_PIN)
+  isEsmeralda  Boolean   @default(false)
+  createdAt    DateTime  @default(now())
+  reviews      Review[]
+  sessions     Session[]
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Restaurant {
+  id        String   @id @default(cuid())
+  name      String
+  address   String
+  lat       Float
+  lng       Float
+  createdAt DateTime @default(now())
+  reviews   Review[]
+}
+
+model Review {
+  id           String     @id @default(cuid())
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  restaurantId String
+  user         User?      @relation(fields: [userId], references: [id], onDelete: SetNull)
+  userId       String?
+  // Nombre del autor al publicar la reseña
+  author       String
+  // Valoraciones por criterio como JSON: { criterioId: 1..10 } (ver src/lib/criteria.ts)
+  ratings      String     @default("{}")
+  // Nota global ponderada de la reseña (1-10)
+  overall      Float
+  comment      String
+  createdAt    DateTime   @default(now())
+
+  @@index([restaurantId])
+  @@index([userId])
+  @@index([createdAt])
+}
